@@ -28,6 +28,7 @@ class FakeTLSMTProtoClient(
     parsedInit: InitParser.ParsedInit,
     private val dcIdxRaw: Short,
     private val fragmentEnabled: Boolean,
+    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
     private val delayPreset: HandshakeFragmenter.DelayPreset,
 ) {
     private val secret16 = endpoint.mtprotoSecret!!
@@ -73,8 +74,8 @@ class FakeTLSMTProtoClient(
 
                 val (hello, clientRandom) = buildClientHello(sni, secret16)
                 if (fragmentEnabled) {
-                    val parts = HandshakeFragmenter.splitTLSClientHello(hello)
-                    HandshakeFragmenter.sendFragmented(out, parts, delayPreset.delayMs(forSocks5 = false))
+                    val chunks = HandshakeFragmenter.splitTLSClientHelloChunks(hello, splitMode)
+                    HandshakeFragmenter.sendChunks(out, chunks, splitMode, delayPreset, forSocks5 = false)
                 } else {
                     out.write(hello)
                     out.flush()
@@ -373,45 +374,68 @@ class FakeTLSMTProtoClient(
             return serverRand.contentEquals(expected)
         }
 
+        private fun randomGREASE(): Int {
+            val vals = intArrayOf(
+                0x0A0A, 0x1A1A, 0x2A2A, 0x3A3A, 0x4A4A, 0x5A5A, 0x6A6A, 0x7A7A,
+                0x8A8A, 0x9A9A, 0xAAAA, 0xBABA, 0xCACA, 0xDADA, 0xEAEA, 0xFAFA,
+            )
+            return vals[Random.nextInt(vals.size)]
+        }
+
         private fun buildClientHello(sni: String, secret16: ByteArray): Pair<ByteArray, ByteArray> {
             val rng = SecureRandom()
+            val greaseCipher = randomGREASE()
+            val greaseGroup = randomGREASE()
+            val greaseVer = randomGREASE()
             val sniBytes = sni.toByteArray(Charsets.UTF_8)
-            val exts = ByteArrayOutputStream()
 
             val sniExt = ByteArrayOutputStream()
             writeU16(sniExt, 1 + 2 + sniBytes.size)
             sniExt.write(0x00)
             writeU16(sniExt, sniBytes.size)
             sniExt.write(sniBytes)
-            writeExt(exts, 0x0000, sniExt.toByteArray())
-            writeExt(exts, 0x0017, ByteArray(0))
-            writeExt(exts, 0xFF01, byteArrayOf(0x00))
 
             val groups = ByteArrayOutputStream()
-            writeU16(groups, 6)
-            writeU16(groups, 0x001D); writeU16(groups, 0x0017); writeU16(groups, 0x0018)
-            writeExt(exts, 0x000A, groups.toByteArray())
-            writeExt(exts, 0x000B, byteArrayOf(0x01, 0x00))
+            writeU16(groups, 8)
+            writeU16(groups, greaseGroup); writeU16(groups, 0x001D); writeU16(groups, 0x0017); writeU16(groups, 0x0018)
 
             val alpn = ByteArrayOutputStream()
             val h2 = "h2".toByteArray(); val h11 = "http/1.1".toByteArray()
             writeU16(alpn, 1 + h2.size + 1 + h11.size)
             alpn.write(h2.size); alpn.write(h2)
             alpn.write(h11.size); alpn.write(h11)
-            writeExt(exts, 0x0010, alpn.toByteArray())
 
             val sigAlgs = intArrayOf(0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601)
             val sigBody = ByteArrayOutputStream()
             writeU16(sigBody, sigAlgs.size * 2)
             sigAlgs.forEach { writeU16(sigBody, it) }
-            writeExt(exts, 0x000D, sigBody.toByteArray())
-            writeExt(exts, 0x002B, byteArrayOf(0x04, 0x03, 0x04, 0x03, 0x03))
-            writeExt(exts, 0x002D, byteArrayOf(0x01, 0x01))
+
+            val supVer = ByteArrayOutputStream()
+            supVer.write(6)
+            writeU16(supVer, greaseVer); writeU16(supVer, 0x0304); writeU16(supVer, 0x0303)
 
             val pub = ByteArray(32).also { rng.nextBytes(it) }
             val ks = ByteArrayOutputStream()
-            writeU16(ks, 2 + 2 + 32); writeU16(ks, 0x001D); writeU16(ks, 32); ks.write(pub)
-            writeExt(exts, 0x0033, ks.toByteArray())
+            writeU16(ks, (2 + 2 + 1) + (2 + 2 + 32))
+            writeU16(ks, greaseGroup); writeU16(ks, 1); ks.write(0x00)
+            writeU16(ks, 0x001D); writeU16(ks, 32); ks.write(pub)
+
+            val extList = mutableListOf(
+                0x0000 to sniExt.toByteArray(),
+                0x0017 to ByteArray(0),
+                0xFF01 to byteArrayOf(0x00),
+                0x000A to groups.toByteArray(),
+                0x000B to byteArrayOf(0x01, 0x00),
+                0x0010 to alpn.toByteArray(),
+                0x000D to sigBody.toByteArray(),
+                0x002B to supVer.toByteArray(),
+                0x002D to byteArrayOf(0x01, 0x01),
+                0x0033 to ks.toByteArray(),
+            )
+            extList.shuffle()
+
+            val exts = ByteArrayOutputStream()
+            for ((t, b) in extList) writeExt(exts, t, b)
 
             val body = ByteArrayOutputStream()
             body.write(byteArrayOf(0x03, 0x03))
@@ -419,7 +443,7 @@ class FakeTLSMTProtoClient(
             val sid = ByteArray(32).also { rng.nextBytes(it) }
             body.write(sid.size); body.write(sid)
 
-            val ciphers = intArrayOf(0x1301, 0x1302, 0x1303, 0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0xC013, 0xC014)
+            val ciphers = intArrayOf(greaseCipher, 0x1301, 0x1302, 0x1303, 0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0xC013, 0xC014)
             writeU16(body, ciphers.size * 2)
             ciphers.forEach { writeU16(body, it) }
             body.write(byteArrayOf(0x01, 0x00))

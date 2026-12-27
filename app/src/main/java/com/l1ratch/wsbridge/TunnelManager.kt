@@ -163,6 +163,10 @@ object TunnelManager {
         get() = prefs.getBoolean("fragmentEnabled", true)
         set(v) = prefs.edit().putBoolean("fragmentEnabled", v).apply()
 
+    var fragmentSplitModeRaw: String
+        get() = prefs.getString("fragmentSplitModeRaw", "normal") ?: "normal"
+        set(v) = prefs.edit().putString("fragmentSplitModeRaw", v).apply()
+
     var fragmentDelayRaw: String
         get() = prefs.getString("fragmentDelayRaw", "auto") ?: "auto"
         set(v) = prefs.edit().putString("fragmentDelayRaw", v).apply()

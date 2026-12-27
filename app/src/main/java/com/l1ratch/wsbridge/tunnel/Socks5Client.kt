@@ -17,7 +17,8 @@ class Socks5Client(
     private val dstIp: String,
     private val dstPort: Int = 443,
     private val fragmentConnect: Boolean,
-    private val delayMs: Long,
+    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
+    private val delayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO,
 ) {
     private var socket: Socket? = null
     private var outStream: OutputStream? = null
@@ -63,8 +64,8 @@ class Socks5Client(
 
                 val req = buildConnectRequest(dstIp, dstPort)
                 if (fragmentConnect) {
-                    val parts = HandshakeFragmenter.splitSOCKS5Connect(req)
-                    HandshakeFragmenter.sendFragmented(out, parts, delayMs)
+                    val chunks = HandshakeFragmenter.splitSOCKS5ConnectChunks(req, splitMode)
+                    HandshakeFragmenter.sendChunks(out, chunks, splitMode, delayPreset, forSocks5 = true)
                 } else {
                     out.write(req); out.flush()
                 }

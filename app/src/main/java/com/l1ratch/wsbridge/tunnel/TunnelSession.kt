@@ -15,6 +15,7 @@ class TunnelSession(
     private val bridge: LwipNative,
     private val tgProxies: List<ProxyEndpoint> = emptyList(),
     private val fragmentEnabled: Boolean = true,
+    private val fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
     private val fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO,
     private val legacyWorkerEnabled: Boolean = false,
     private val legacyKwsEnabled: Boolean = false,
@@ -151,6 +152,7 @@ class TunnelSession(
                     parsedInit = parsed,
                     dcIdxRaw = dcIdxRaw,
                     fragmentEnabled = fragmentEnabled,
+                    splitMode = fragmentSplitMode,
                     delayPreset = fragmentDelayPreset,
                 )
                 fakeTlsClient = client
@@ -196,8 +198,7 @@ class TunnelSession(
                 var dst = formatIp(dcIP)
                 dcOverride[dst]?.takeIf { it.isNotEmpty() }?.let { dst = it }
                 val tag = if (fragmentEnabled) "socks5+frag" else "socks5"
-                val delayMs = fragmentDelayPreset.delayMs(forSocks5 = true)
-                val client = Socks5Client(connId, ep, dst, 443, fragmentEnabled, delayMs)
+                val client = Socks5Client(connId, ep, dst, 443, fragmentEnabled, fragmentSplitMode, fragmentDelayPreset)
                 socks5Client = client
                 if (tgPending.isNotEmpty()) client.send(tgPending)
                 postEvent("tg_try:c$connId:$tag:${ep.host}:${ep.port}")

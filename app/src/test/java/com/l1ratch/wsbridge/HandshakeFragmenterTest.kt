@@ -107,4 +107,27 @@ class HandshakeFragmenterTest {
         val orderedAfter = ProxyHealth.order(listOf(a, b))
         assertEquals(2, orderedAfter.size)
     }
+
+    @Test
+    fun `extreme split produces 3 to 5 chunks cutting inside SNI`() {
+        val sni = "example.com"
+        val hello = buildMinimalTLSClientHello(sni)
+        val range = HandshakeFragmenter.sniRange(hello)!!
+        val chunks = HandshakeFragmenter.splitTLSClientHelloChunks(hello, HandshakeFragmenter.SplitMode.EXTREME)
+        assertTrue(chunks.size in 3..5)
+        var off = 0
+        var cutInSNI = false
+        for (ch in chunks) {
+            off += ch.size
+            if (off > range.first && off <= range.last) cutInSNI = true
+        }
+        assertTrue(cutInSNI)
+        val joined = chunks.fold(ByteArray(0)) { acc, b -> acc + b }
+        assertArrayEquals(hello, joined)
+
+        val req = byteArrayOf(0x05, 0x01, 0x00, 0x01, 149.toByte(), 154.toByte(), 167.toByte(), 50, 0x01, 0xBB.toByte())
+        val s5 = HandshakeFragmenter.splitSOCKS5ConnectChunks(req, HandshakeFragmenter.SplitMode.EXTREME)
+        assertTrue(s5.size in 3..5)
+        assertTrue(s5[0].size in 2..4)
+    }
 }

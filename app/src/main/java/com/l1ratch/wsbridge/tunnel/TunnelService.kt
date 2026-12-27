@@ -69,6 +69,7 @@ class TunnelService : VpnService() {
     private var dcOverride: Map<String, String> = emptyMap()
     private var tgProxies: List<ProxyEndpoint> = emptyList()
     private var fragmentEnabled: Boolean = true
+    private var fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL
     private var fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO
     private var legacyWorkerEnabled: Boolean = false
     private var legacyKwsEnabled: Boolean = false
@@ -149,6 +150,7 @@ class TunnelService : VpnService() {
         this.dcOverride = dcOverride
         this.tgProxies = TunnelManager.tgProxyURLs.mapNotNull { ProxyEndpoint.parse(it) }
         this.fragmentEnabled = TunnelManager.fragmentEnabled
+        this.fragmentSplitMode = HandshakeFragmenter.SplitMode.of(TunnelManager.fragmentSplitModeRaw)
         this.fragmentDelayPreset = HandshakeFragmenter.DelayPreset.of(TunnelManager.fragmentDelayRaw)
         this.legacyWorkerEnabled = TunnelManager.legacyWorkerEnabled
         this.legacyKwsEnabled = TunnelManager.legacyKwsEnabled
@@ -516,6 +518,7 @@ class TunnelService : VpnService() {
                     bridge = lwip,
                     tgProxies = tgProxies,
                     fragmentEnabled = fragmentEnabled,
+                    fragmentSplitMode = fragmentSplitMode,
                     fragmentDelayPreset = fragmentDelayPreset,
                     legacyWorkerEnabled = legacyWorkerEnabled,
                     legacyKwsEnabled = legacyKwsEnabled,

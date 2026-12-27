@@ -45,6 +45,7 @@ import com.l1ratch.wsbridge.tunnel.ProxyEndpoint
 fun TGProxiesScreen(navigate: (String) -> Unit) {
     var proxies by remember { mutableStateOf(TunnelManager.tgProxyURLs) }
     var fragEnabled by remember { mutableStateOf(TunnelManager.fragmentEnabled) }
+    var splitRaw by remember { mutableStateOf(TunnelManager.fragmentSplitModeRaw) }
     var delayRaw by remember { mutableStateOf(TunnelManager.fragmentDelayRaw) }
     var legacyWorker by remember { mutableStateOf(TunnelManager.legacyWorkerEnabled) }
     var legacyKws by remember { mutableStateOf(TunnelManager.legacyKwsEnabled) }
@@ -101,6 +102,24 @@ fun TGProxiesScreen(navigate: (String) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (fragEnabled) {
+                        Text("Режим резки", style = MaterialTheme.typography.labelLarge)
+                        HandshakeFragmenter.SplitMode.entries.forEach { mode ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = splitRaw == mode.raw,
+                                    enabled = !locked,
+                                    onClick = {
+                                        splitRaw = mode.raw
+                                        TunnelManager.fragmentSplitModeRaw = mode.raw
+                                    },
+                                )
+                                Text(mode.title, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        Text("Задержка", style = MaterialTheme.typography.labelLarge)
                         HandshakeFragmenter.DelayPreset.entries.forEach { preset ->
                             Row(
                                 Modifier.fillMaxWidth(),
