@@ -122,10 +122,11 @@ object HandshakeFragmenter {
         val neededCuts = targetChunks - 1
         val cuts = sortedSetOf<Int>()
         val firstMax = minOf(4, data.size - 1)
-        cuts.add(Random.nextInt(2, firstMax + 1))
+        val firstCut = Random.nextInt(2, firstMax + 1)
+        cuts.add(firstCut)
         var tries = 0
         while (cuts.size < neededCuts && tries < 32) {
-            cuts.add(Random.nextInt(1, data.size))
+            cuts.add(Random.nextInt(firstCut + 1, data.size))
             tries++
         }
         return sliceByCuts(data, cuts.toList())
