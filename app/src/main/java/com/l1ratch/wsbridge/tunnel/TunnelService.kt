@@ -67,6 +67,11 @@ class TunnelService : VpnService() {
     /// «DC → IP» маппинг из настроек (iOS build 90). Читается на старте,
     /// immutable на время сессии.
     private var dcOverride: Map<String, String> = emptyMap()
+    private var tgProxies: List<ProxyEndpoint> = emptyList()
+    private var fragmentEnabled: Boolean = true
+    private var fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO
+    private var legacyWorkerEnabled: Boolean = false
+    private var legacyKwsEnabled: Boolean = false
 
     // lwipQueue: единственный поток, которому разрешено трогать lwIP и sessions.
     @Volatile private var lwipExecutor: ScheduledExecutorService? = null
@@ -142,6 +147,11 @@ class TunnelService : VpnService() {
         this.workerDomains = workerDomains
         this.workerRRIndex = 0
         this.dcOverride = dcOverride
+        this.tgProxies = TunnelManager.tgProxyURLs.mapNotNull { ProxyEndpoint.parse(it) }
+        this.fragmentEnabled = TunnelManager.fragmentEnabled
+        this.fragmentDelayPreset = HandshakeFragmenter.DelayPreset.of(TunnelManager.fragmentDelayRaw)
+        this.legacyWorkerEnabled = TunnelManager.legacyWorkerEnabled
+        this.legacyKwsEnabled = TunnelManager.legacyKwsEnabled
         val dns = TunnelManager.selectedDNS
 
         // startForeground обязан успеть в 5с после startForegroundService —
@@ -298,7 +308,7 @@ class TunnelService : VpnService() {
         tunOut = FileOutputStream(tun.fileDescriptor)
 
         EventLog.reset()
-        // Несколько доменов видим в журнале сразу: «cfg:worker=first(xN)».
+        EventLog.append("cfg:tg_proxies=${tgProxies.size} frag=${if (fragmentEnabled) 1 else 0}:${fragmentDelayPreset.raw} legacy=w${if (legacyWorkerEnabled) 1 else 0}k${if (legacyKwsEnabled) 1 else 0}")
         EventLog.append("cfg:worker=${workerDomain ?: "-"}(x${workerDomains.size})")
         if (dcOverride.isNotEmpty()) EventLog.append("cfg:dc_map=${dcOverride.size}")
         EventLog.append("tunnel_start v${BuildConfig.VERSION_NAME}")
@@ -498,7 +508,18 @@ class TunnelService : VpnService() {
                 } else {
                     workerDomain
                 }
-                sessions[connId] = TunnelSession(connId, dcIp, domain, dcOverride, lwip) { r ->
+                sessions[connId] = TunnelSession(
+                    connId = connId,
+                    dcIP = dcIp,
+                    workerDomain = domain,
+                    dcOverride = dcOverride,
+                    bridge = lwip,
+                    tgProxies = tgProxies,
+                    fragmentEnabled = fragmentEnabled,
+                    fragmentDelayPreset = fragmentDelayPreset,
+                    legacyWorkerEnabled = legacyWorkerEnabled,
+                    legacyKwsEnabled = legacyKwsEnabled,
+                ) { r ->
                     if (!stopped) lwipExecutor?.execute(r)
                 }
             }

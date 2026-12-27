@@ -137,12 +137,44 @@ object TunnelManager {
     /// История переходов, свежие внизу. Пусто = переходов ещё не было.
     fun statusHistory(): List<String> = synchronized(transitions) { transitions.toList() }
 
-    /// Домен собственного CF worker'а пользователя (pipe-режим). пустой = kws-каскад.
-    /// «host:port» = прямое реле на VPS. Несколько доменов — через запятую
-    /// (балансировка round-robin на каждое соединение, как в iOS build 90).
+    /// Домен собственного CF worker'а пользователя (резерв/устаревшее).
     var workerDomain: String
         get() = prefs.getString("workerDomain", "") ?: ""
         set(v) = prefs.edit().putString("workerDomain", v).apply()
+
+    /// Новый основной пул прокси Telegram (FakeTLS MTProto `ee` и `socks5://`).
+    var tgProxyURLs: List<String>
+        get() {
+            val json = prefs.getString("tgProxyURLs", null) ?: return emptyList()
+            return try {
+                val arr = JSONArray(json)
+                (0 until arr.length()).map { arr.getString(it) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        set(list) {
+            val arr = JSONArray()
+            list.forEach { arr.put(it) }
+            prefs.edit().putString("tgProxyURLs", arr.toString()).apply()
+        }
+
+    var fragmentEnabled: Boolean
+        get() = prefs.getBoolean("fragmentEnabled", true)
+        set(v) = prefs.edit().putBoolean("fragmentEnabled", v).apply()
+
+    var fragmentDelayRaw: String
+        get() = prefs.getString("fragmentDelayRaw", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("fragmentDelayRaw", v).apply()
+
+    /// Отдельно включаемые устаревшие / резервные транспорты (выключены по умолчанию).
+    var legacyWorkerEnabled: Boolean
+        get() = prefs.getBoolean("legacyWorkerEnabled", false)
+        set(v) = prefs.edit().putBoolean("legacyWorkerEnabled", v).apply()
+
+    var legacyKwsEnabled: Boolean
+        get() = prefs.getBoolean("legacyKwsEnabled", false)
+        set(v) = prefs.edit().putBoolean("legacyKwsEnabled", v).apply()
 
     /// «DC → IP» маппинг (как в десктопном tg-ws-proxy и iOS build 90):
     /// строки «номер:IP» по одной на строку. Пусто = как прилетело от клиента.

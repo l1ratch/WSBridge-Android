@@ -272,6 +272,7 @@ fun App(onToggle: () -> Unit, onRestart: () -> Unit) {
                 pagerState = pagerState,
             )
             "dnsManage" -> DnsManageScreen(navigate = { screen = it })
+            "tgProxies" -> TGProxiesScreen(navigate = { screen = it })
             "worker" -> WorkerScreen(navigate = { screen = it })
             "journal" -> JournalScreen(navigate = { screen = it })
             "stats" -> StatsScreen(navigate = { screen = it })
@@ -456,6 +457,12 @@ private fun OtherPage(
             .padding(top = 28.dp, bottom = 8.dp),
     ) {
         SectionLabel("Туннель")
+        OtherRow(
+            Icons.Default.NetworkWifi,
+            "Прокси Telegram (без VDS)",
+            if (TunnelManager.tgProxyURLs.isEmpty()) "не задано · добавить ee/socks5"
+            else "${TunnelManager.tgProxyURLs.size} прокси · frag=${if (TunnelManager.fragmentEnabled) "вкл" else "выкл"}",
+        ) { navigate("tgProxies") }
         OtherRow(Icons.AutoMirrored.Filled.List, "Журнал туннеля", "События и ошибки текущей сессии") {
             navigate("journal")
         }

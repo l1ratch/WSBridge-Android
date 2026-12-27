@@ -163,7 +163,8 @@ object NetworkMonitor {
         if (prev == null || prev == cur) return // базовый замер / ничего не изменилось
 
         // Журнал — ВСЕГДА, включая уход в offline (паритет с iOS).
-        EventLog.append("net_change:$prev->$cur")
+        ProxyHealth.resetOnNetworkChange()
+        EventLog.append("net_change:$prev->$cur:bans_reset")
         lastChangeDesc = describe(prev, cur)
 
         // In-app алерт ставим на любую смену: iOS build 83 показывает баннер по

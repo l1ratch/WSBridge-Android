@@ -11,13 +11,23 @@ class TunnelSession(
     val connId: Long,
     private val dcIP: Long,
     private val workerDomain: String?,
-    /// Override «DC → IP» из настроек (iOS build 90): канонический адрес DC
-    /// → IP, который worker'у реально диалить. Пусто = как прилетело.
     private val dcOverride: Map<String, String> = emptyMap(),
     private val bridge: LwipNative,
+    private val tgProxies: List<ProxyEndpoint> = emptyList(),
+    private val fragmentEnabled: Boolean = true,
+    private val fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO,
+    private val legacyWorkerEnabled: Boolean = false,
+    private val legacyKwsEnabled: Boolean = false,
     private val queue: (Runnable) -> Unit,
 ) {
     private var ws: WSClient? = null
+    private var fakeTlsClient: FakeTLSMTProtoClient? = null
+    private var socks5Client: Socks5Client? = null
+    private var tgOrdered: List<ProxyEndpoint> = emptyList()
+    private var tgAttemptIndex = 0
+    private var tgStarted = false
+    private var tgFirstData = false
+    private var tgPending = ByteArray(0)
     private var splitter: MsgSplitter? = null
     private var initBuffer = ByteArray(0)
     private var initParsed = false
@@ -35,15 +45,44 @@ class TunnelSession(
     /// Данные от клиента (Telegram) через lwIP. Вызывается на lwip-потоке.
     fun handleData(data: ByteArray) {
         EventLog.rxBytes.addAndGet(data.size.toLong())
-        // Pipe-режим: собственный CF worker пользователя. Без init-парсинга и
-        // сплиттера — сырой поток в WS, worker домостит его до DC:443.
-        if (workerDomain != null) {
+        // Новый основной режим: пул FakeTLS MTProto (`ee`) и SOCKS5 с фрагментацией.
+        if (tgProxies.isNotEmpty()) {
+            if (!upHeadLogged) {
+                upHeadLogged = true
+                logHead(data)
+            }
+            fakeTlsClient?.let {
+                it.sendClientBytes(data)
+                return
+            }
+            socks5Client?.let {
+                it.send(data)
+                return
+            }
+            tgPending += data
+            if (!tgStarted) {
+                tgStarted = true
+                startNextTGProxy()
+            }
+            return
+        }
+        handleLegacyData(data)
+    }
+
+    private fun handleLegacyData(data: ByteArray) {
+        // Pipe-режим (резерв/устаревшее).
+        if (legacyWorkerEnabled && workerDomain != null) {
             if (!upHeadLogged) {
                 upHeadLogged = true
                 logHead(data)
             }
             if (!wsConnected) startPipe()
             forwardToWS(data)
+            return
+        }
+        if (!legacyKwsEnabled) {
+            postEvent("tg:no_transport:c$connId")
+            bridge.nativeClose(connId)
             return
         }
         if (!initParsed) {
@@ -62,14 +101,137 @@ class TunnelSession(
                         forwardToWS(initBuffer.copyOfRange(InitParser.handshakeLen, initBuffer.size))
                     }
                 } else {
-                    // Не MTProto (обычно TLS от Telegram Web) — сначала причина,
-                    // потом в журнал; хекс-дамп здесь только мешал бы читать лог.
                     postEvent("c${connId}:bad_init:${InitParser.describe(initData)}")
                     bridge.nativeClose(connId)
                 }
             }
         } else {
             forwardToWS(data)
+        }
+    }
+
+    private fun startNextTGProxy() {
+        if (dead) return
+        if (tgOrdered.isEmpty()) tgOrdered = ProxyHealth.order(tgProxies)
+        if (tgAttemptIndex >= tgOrdered.size) {
+            if ((legacyWorkerEnabled || legacyKwsEnabled) && tgPending.isNotEmpty()) {
+                val buf = tgPending
+                tgPending = ByteArray(0)
+                handleLegacyData(buf)
+                return
+            }
+            postEvent("tg_proxy_all_failed:c$connId")
+            bridge.nativeClose(connId)
+            return
+        }
+        val ep = tgOrdered[tgAttemptIndex++]
+        tgFirstData = false
+
+        when (ep.kind) {
+            ProxyEndpoint.Kind.MTPROTO_FAKETLS -> {
+                if (tgPending.size < InitParser.handshakeLen) {
+                    tgAttemptIndex -= 1
+                    tgStarted = false
+                    return
+                }
+                val initData = tgPending.copyOfRange(0, InitParser.handshakeLen)
+                val parsed = InitParser.parse(initData)
+                if (parsed == null) {
+                    postEvent("c${connId}:bad_init:${InitParser.describe(initData)}")
+                    bridge.nativeClose(connId)
+                    return
+                }
+                val dstIp = formatIp(dcIP)
+                val dc = TelegramDCs.resolve(dstIp, parsed.dcId, parsed.isMedia)
+                val dcIdxRaw = (if (dc.isMedia) -dc.dc else dc.dc).toShort()
+                val client = FakeTLSMTProtoClient(
+                    connId = connId,
+                    endpoint = ep,
+                    clientInit = initData,
+                    parsedInit = parsed,
+                    dcIdxRaw = dcIdxRaw,
+                    fragmentEnabled = fragmentEnabled,
+                    delayPreset = fragmentDelayPreset,
+                )
+                fakeTlsClient = client
+                if (tgPending.size > InitParser.handshakeLen) {
+                    client.sendClientBytes(tgPending.copyOfRange(InitParser.handshakeLen, tgPending.size))
+                }
+                val tag = if (fragmentEnabled) "ee+frag" else "ee"
+                postEvent("tg_try:c$connId:$tag:${ep.host}:${ep.port}")
+                client.start(
+                    onReady = {
+                        queue {
+                            if (dead) client.close()
+                            else postEvent("tg_up:c$connId:$tag")
+                        }
+                    },
+                    onData = { d ->
+                        queue {
+                            if (dead || d.isEmpty()) return@queue
+                            if (!tgFirstData) {
+                                tgFirstData = true
+                                tgPending = ByteArray(0)
+                                ProxyHealth.recordSuccess(ep.healthKey)
+                            }
+                            EventLog.wsDown.addAndGet(d.size.toLong())
+                            writeOrQueue(d)
+                        }
+                    },
+                    onClose = {
+                        queue {
+                            if (dead) return@queue
+                            fakeTlsClient = null
+                            if (!tgFirstData) {
+                                ProxyHealth.recordFailure(ep.healthKey)
+                                startNextTGProxy()
+                            } else {
+                                bridge.nativeClose(connId)
+                            }
+                        }
+                    },
+                )
+            }
+            ProxyEndpoint.Kind.SOCKS5 -> {
+                var dst = formatIp(dcIP)
+                dcOverride[dst]?.takeIf { it.isNotEmpty() }?.let { dst = it }
+                val tag = if (fragmentEnabled) "socks5+frag" else "socks5"
+                val delayMs = fragmentDelayPreset.delayMs(forSocks5 = true)
+                val client = Socks5Client(connId, ep, dst, 443, fragmentEnabled, delayMs)
+                socks5Client = client
+                if (tgPending.isNotEmpty()) client.send(tgPending)
+                postEvent("tg_try:c$connId:$tag:${ep.host}:${ep.port}")
+                client.start(
+                    onReady = {
+                        queue {
+                            if (dead) { client.close(); return@queue }
+                            tgFirstData = true
+                            tgPending = ByteArray(0)
+                            ProxyHealth.recordSuccess(ep.healthKey)
+                            postEvent("tg_up:c$connId:$tag")
+                        }
+                    },
+                    onData = { d ->
+                        queue {
+                            if (dead || d.isEmpty()) return@queue
+                            EventLog.wsDown.addAndGet(d.size.toLong())
+                            writeOrQueue(d)
+                        }
+                    },
+                    onClose = {
+                        queue {
+                            if (dead) return@queue
+                            socks5Client = null
+                            if (!tgFirstData) {
+                                ProxyHealth.recordFailure(ep.healthKey)
+                                startNextTGProxy()
+                            } else {
+                                bridge.nativeClose(connId)
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -233,6 +395,10 @@ class TunnelSession(
         ws?.close()
         ws = null
         wsConnected = false
+        fakeTlsClient?.close()
+        fakeTlsClient = null
+        socks5Client?.close()
+        socks5Client = null
     }
 
     companion object {
