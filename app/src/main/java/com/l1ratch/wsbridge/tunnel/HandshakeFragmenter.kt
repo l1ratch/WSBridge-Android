@@ -12,10 +12,14 @@ import kotlin.random.Random
 object HandshakeFragmenter {
     enum class SplitMode(val raw: String, val title: String) {
         NORMAL("normal", "Обычный"),
-        EXTREME("extreme", "Экстремальный");
+        ENHANCED("enhanced", "Улучшенный");
 
         companion object {
-            fun of(raw: String?): SplitMode = entries.firstOrNull { it.raw == raw } ?: NORMAL
+            fun of(raw: String?): SplitMode = when (raw?.lowercase()) {
+                "normal" -> NORMAL
+                "enhanced", "extreme" -> ENHANCED
+                else -> ENHANCED
+            }
         }
     }
 
@@ -88,7 +92,7 @@ object HandshakeFragmenter {
     }
 
     fun splitTLSClientHelloChunks(data: ByteArray, mode: SplitMode): List<ByteArray> {
-        if (mode != SplitMode.EXTREME || data.size < 12) {
+        if (mode != SplitMode.ENHANCED || data.size < 12) {
             val (p1, p2) = splitTLSClientHello(data)
             return if (p2.isEmpty()) listOf(p1) else listOf(p1, p2)
         }
@@ -114,7 +118,7 @@ object HandshakeFragmenter {
         else data to ByteArray(0)
 
     fun splitSOCKS5ConnectChunks(data: ByteArray, mode: SplitMode): List<ByteArray> {
-        if (mode != SplitMode.EXTREME || data.size < 6) {
+        if (mode != SplitMode.ENHANCED || data.size < 6) {
             val (p1, p2) = splitSOCKS5Connect(data)
             return if (p2.isEmpty()) listOf(p1) else listOf(p1, p2)
         }
@@ -162,7 +166,7 @@ object HandshakeFragmenter {
             out.write(ch)
             out.flush()
             if (i < chunks.size - 1) {
-                val delay = if (splitMode == SplitMode.EXTREME) delayPreset.extremeDelayMs()
+                val delay = if (splitMode == SplitMode.ENHANCED) delayPreset.extremeDelayMs()
                 else delayPreset.delayMs(forSocks5)
                 if (delay > 0) Thread.sleep(delay)
             }

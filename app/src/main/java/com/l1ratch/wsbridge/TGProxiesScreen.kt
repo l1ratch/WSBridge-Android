@@ -44,6 +44,7 @@ import com.l1ratch.wsbridge.tunnel.ProxyEndpoint
 @Composable
 fun TGProxiesScreen(navigate: (String) -> Unit) {
     var proxies by remember { mutableStateOf(TunnelManager.tgProxyURLs) }
+    var selectedKey by remember { mutableStateOf(TunnelManager.selectedTGProxyKey) }
     var fragEnabled by remember { mutableStateOf(TunnelManager.fragmentEnabled) }
     var splitRaw by remember { mutableStateOf(TunnelManager.fragmentSplitModeRaw) }
     var delayRaw by remember { mutableStateOf(TunnelManager.fragmentDelayRaw) }
@@ -149,21 +150,66 @@ fun TGProxiesScreen(navigate: (String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    proxies.forEachIndexed { idx, raw ->
+                    } else {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                ProxyEndpoint.displayOf(raw),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                modifier = Modifier.weight(1f),
+                            RadioButton(
+                                selected = selectedKey.isEmpty(),
+                                enabled = !locked,
+                                onClick = {
+                                    selectedKey = ""
+                                    TunnelManager.selectedTGProxyKey = ""
+                                },
                             )
+                            Column {
+                                Text("Авто", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Сам выбирает рабочий прокси",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    proxies.forEachIndexed { idx, raw ->
+                        val ep = ProxyEndpoint.parse(raw)
+                        val key = ep?.healthKey.orEmpty()
+                        val isActive = TunnelManager.running && key.isNotEmpty() && TunnelManager.activeTGProxyKey == key
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = key.isNotEmpty() && selectedKey == key,
+                                enabled = !locked && key.isNotEmpty(),
+                                onClick = {
+                                    selectedKey = key
+                                    TunnelManager.selectedTGProxyKey = key
+                                },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    ep?.let { "${it.host}:${it.port}" } ?: raw,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                )
+                                if (isActive) {
+                                    val rtt = TunnelManager.activeTGProxyRttMs
+                                    Text(
+                                        if (rtt > 0) "Активен · $rtt мс" else "Активен",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                             IconButton(
                                 enabled = !locked,
                                 onClick = {
+                                    if (key == selectedKey) {
+                                        selectedKey = ""
+                                        TunnelManager.selectedTGProxyKey = ""
+                                    }
                                     val next = proxies.toMutableList().also { it.removeAt(idx) }
                                     proxies = next
                                     TunnelManager.tgProxyURLs = next

@@ -17,7 +17,7 @@ class Socks5Client(
     private val dstIp: String,
     private val dstPort: Int = 443,
     private val fragmentConnect: Boolean,
-    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
+    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.ENHANCED,
     private val delayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO,
 ) {
     private var socket: Socket? = null

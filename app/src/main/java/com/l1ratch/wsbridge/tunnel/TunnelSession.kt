@@ -14,8 +14,9 @@ class TunnelSession(
     private val dcOverride: Map<String, String> = emptyMap(),
     private val bridge: LwipNative,
     private val tgProxies: List<ProxyEndpoint> = emptyList(),
+    private val selectedTGProxyKey: String = "",
     private val fragmentEnabled: Boolean = true,
-    private val fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
+    private val fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.ENHANCED,
     private val fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO,
     private val legacyWorkerEnabled: Boolean = false,
     private val legacyKwsEnabled: Boolean = false,
@@ -28,6 +29,7 @@ class TunnelSession(
     private var tgAttemptIndex = 0
     private var tgStarted = false
     private var tgFirstData = false
+    private var tgConnectStartedAt = 0L
     private var tgPending = ByteArray(0)
     private var splitter: MsgSplitter? = null
     private var initBuffer = ByteArray(0)
@@ -113,7 +115,17 @@ class TunnelSession(
 
     private fun startNextTGProxy() {
         if (dead) return
-        if (tgOrdered.isEmpty()) tgOrdered = ProxyHealth.order(tgProxies)
+        if (tgOrdered.isEmpty()) {
+            val ordered = ProxyHealth.order(tgProxies).toMutableList()
+            if (selectedTGProxyKey.isNotEmpty()) {
+                val pinned = tgProxies.firstOrNull { it.healthKey == selectedTGProxyKey }
+                if (pinned != null) {
+                    ordered.removeAll { it.healthKey == selectedTGProxyKey }
+                    ordered.add(0, pinned)
+                }
+            }
+            tgOrdered = ordered
+        }
         if (tgAttemptIndex >= tgOrdered.size) {
             if ((legacyWorkerEnabled || legacyKwsEnabled) && tgPending.isNotEmpty()) {
                 val buf = tgPending
@@ -127,6 +139,7 @@ class TunnelSession(
         }
         val ep = tgOrdered[tgAttemptIndex++]
         tgFirstData = false
+        tgConnectStartedAt = System.currentTimeMillis()
 
         when (ep.kind) {
             ProxyEndpoint.Kind.MTPROTO_FAKETLS -> {
@@ -175,6 +188,9 @@ class TunnelSession(
                                 tgFirstData = true
                                 tgPending = ByteArray(0)
                                 ProxyHealth.recordSuccess(ep.healthKey)
+                                com.l1ratch.wsbridge.TunnelManager.activeTGProxyKey = ep.healthKey
+                                com.l1ratch.wsbridge.TunnelManager.activeTGProxyRttMs =
+                                    (System.currentTimeMillis() - tgConnectStartedAt).toInt().coerceAtLeast(1)
                             }
                             EventLog.wsDown.addAndGet(d.size.toLong())
                             writeOrQueue(d)
@@ -209,6 +225,9 @@ class TunnelSession(
                             tgFirstData = true
                             tgPending = ByteArray(0)
                             ProxyHealth.recordSuccess(ep.healthKey)
+                            com.l1ratch.wsbridge.TunnelManager.activeTGProxyKey = ep.healthKey
+                            com.l1ratch.wsbridge.TunnelManager.activeTGProxyRttMs =
+                                (System.currentTimeMillis() - tgConnectStartedAt).toInt().coerceAtLeast(1)
                             postEvent("tg_up:c$connId:$tag")
                         }
                     },

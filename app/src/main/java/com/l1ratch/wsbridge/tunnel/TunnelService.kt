@@ -69,7 +69,8 @@ class TunnelService : VpnService() {
     private var dcOverride: Map<String, String> = emptyMap()
     private var tgProxies: List<ProxyEndpoint> = emptyList()
     private var fragmentEnabled: Boolean = true
-    private var fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL
+    private var selectedTGProxyKey: String = ""
+    private var fragmentSplitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.ENHANCED
     private var fragmentDelayPreset: HandshakeFragmenter.DelayPreset = HandshakeFragmenter.DelayPreset.AUTO
     private var legacyWorkerEnabled: Boolean = false
     private var legacyKwsEnabled: Boolean = false
@@ -149,7 +150,10 @@ class TunnelService : VpnService() {
         this.workerRRIndex = 0
         this.dcOverride = dcOverride
         this.tgProxies = TunnelManager.tgProxyURLs.mapNotNull { ProxyEndpoint.parse(it) }
+        this.selectedTGProxyKey = TunnelManager.selectedTGProxyKey
         this.fragmentEnabled = TunnelManager.fragmentEnabled
+        TunnelManager.activeTGProxyKey = ""
+        TunnelManager.activeTGProxyRttMs = 0
         this.fragmentSplitMode = HandshakeFragmenter.SplitMode.of(TunnelManager.fragmentSplitModeRaw)
         this.fragmentDelayPreset = HandshakeFragmenter.DelayPreset.of(TunnelManager.fragmentDelayRaw)
         this.legacyWorkerEnabled = TunnelManager.legacyWorkerEnabled
@@ -517,6 +521,7 @@ class TunnelService : VpnService() {
                     dcOverride = dcOverride,
                     bridge = lwip,
                     tgProxies = tgProxies,
+                    selectedTGProxyKey = selectedTGProxyKey,
                     fragmentEnabled = fragmentEnabled,
                     fragmentSplitMode = fragmentSplitMode,
                     fragmentDelayPreset = fragmentDelayPreset,
@@ -563,8 +568,8 @@ class TunnelService : VpnService() {
             if (stopped) return@scheduleAtFixedRate
             // Статистика по дням капается событийно — прямо с этого же тика
             // (15с), без отдельных таймеров и без будки батареи (iOS build 91).
-            // rxBytes = от клиента, upBytes = к клиенту (см. StatsStore).
-            StatsStore.snapshot(EventLog.rxBytes.get(), EventLog.upBytes.get())
+            // rxBytes = от клиента (upload), wsDown = к клиенту (download).
+            StatsStore.snapshot(EventLog.rxBytes.get(), EventLog.wsDown.get())
             EventLog.append(
                 "io:in=$packetCount out=${EventLog.outPkts.get()} v6=${EventLog.inV6.get()} oth=${EventLog.inOther.get()} " +
                     "wd=${EventLog.wsDown.get()} wf=${EventLog.writeFails.get()} up=${EventLog.upBytes.get()} rx=${EventLog.rxBytes.get()} " +
@@ -680,7 +685,7 @@ class TunnelService : VpnService() {
     /// закрытие сессии в сторе. Идемпотентен — все пути смерти зовут его,
     /// повторный вызов после закрытия ничего не начислит.
     private fun finalizeStats() {
-        StatsStore.snapshot(EventLog.rxBytes.get(), EventLog.upBytes.get())
+        StatsStore.snapshot(EventLog.rxBytes.get(), EventLog.wsDown.get())
         StatsStore.noteSessionEnd()
     }
 

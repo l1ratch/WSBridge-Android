@@ -113,7 +113,7 @@ class HandshakeFragmenterTest {
         val sni = "example.com"
         val hello = buildMinimalTLSClientHello(sni)
         val range = HandshakeFragmenter.sniRange(hello)!!
-        val chunks = HandshakeFragmenter.splitTLSClientHelloChunks(hello, HandshakeFragmenter.SplitMode.EXTREME)
+        val chunks = HandshakeFragmenter.splitTLSClientHelloChunks(hello, HandshakeFragmenter.SplitMode.ENHANCED)
         assertTrue(chunks.size in 3..5)
         var off = 0
         var cutInSNI = false
@@ -126,7 +126,7 @@ class HandshakeFragmenterTest {
         assertArrayEquals(hello, joined)
 
         val req = byteArrayOf(0x05, 0x01, 0x00, 0x01, 149.toByte(), 154.toByte(), 167.toByte(), 50, 0x01, 0xBB.toByte())
-        val s5 = HandshakeFragmenter.splitSOCKS5ConnectChunks(req, HandshakeFragmenter.SplitMode.EXTREME)
+        val s5 = HandshakeFragmenter.splitSOCKS5ConnectChunks(req, HandshakeFragmenter.SplitMode.ENHANCED)
         assertTrue(s5.size in 3..5)
         assertTrue(s5[0].size in 2..4)
     }

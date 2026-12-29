@@ -461,7 +461,11 @@ private fun OtherPage(
             Icons.Default.NetworkWifi,
             "Прокси Telegram (без VDS)",
             if (TunnelManager.tgProxyURLs.isEmpty()) "не задано · добавить ee/socks5"
-            else "${TunnelManager.tgProxyURLs.size} прокси · frag=${if (TunnelManager.fragmentEnabled) "вкл" else "выкл"}",
+            else {
+                val rtt = if (TunnelManager.running && TunnelManager.activeTGProxyRttMs > 0) " · ${TunnelManager.activeTGProxyRttMs} мс" else ""
+                val sel = TunnelManager.selectedTGProxyKey
+                if (sel.isEmpty()) "Авто$rtt" else "${sel.substringAfter("://").substringBefore(':')}$rtt"
+            },
         ) { navigate("tgProxies") }
         OtherRow(Icons.AutoMirrored.Filled.List, "Журнал туннеля", "События и ошибки текущей сессии") {
             navigate("journal")

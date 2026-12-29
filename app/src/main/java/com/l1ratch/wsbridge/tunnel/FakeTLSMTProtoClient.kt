@@ -28,7 +28,7 @@ class FakeTLSMTProtoClient(
     parsedInit: InitParser.ParsedInit,
     private val dcIdxRaw: Short,
     private val fragmentEnabled: Boolean,
-    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.NORMAL,
+    private val splitMode: HandshakeFragmenter.SplitMode = HandshakeFragmenter.SplitMode.ENHANCED,
     private val delayPreset: HandshakeFragmenter.DelayPreset,
 ) {
     private val secret16 = endpoint.mtprotoSecret!!

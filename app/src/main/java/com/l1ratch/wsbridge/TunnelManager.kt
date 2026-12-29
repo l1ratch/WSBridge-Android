@@ -159,12 +159,24 @@ object TunnelManager {
             prefs.edit().putString("tgProxyURLs", arr.toString()).apply()
         }
 
+    /// Выбранный прокси Telegram: "" = Авто (по здоровью), иначе `healthKey`.
+    var selectedTGProxyKey: String
+        get() = prefs.getString("selectedTGProxyKey", "") ?: ""
+        set(v) = prefs.edit().putString("selectedTGProxyKey", v).apply()
+
+    /// Живой активный прокси и RTT (обновляется в TunnelSession в том же процессе).
+    @Volatile var activeTGProxyKey: String = ""
+    @Volatile var activeTGProxyRttMs: Int = 0
+
     var fragmentEnabled: Boolean
         get() = prefs.getBoolean("fragmentEnabled", true)
         set(v) = prefs.edit().putBoolean("fragmentEnabled", v).apply()
 
     var fragmentSplitModeRaw: String
-        get() = prefs.getString("fragmentSplitModeRaw", "normal") ?: "normal"
+        get() {
+            val v = prefs.getString("fragmentSplitModeRaw", "enhanced") ?: "enhanced"
+            return if (v == "normal") "normal" else "enhanced"
+        }
         set(v) = prefs.edit().putString("fragmentSplitModeRaw", v).apply()
 
     var fragmentDelayRaw: String
